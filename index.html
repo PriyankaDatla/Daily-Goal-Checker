@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Daily Goal Tracker</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>Daily Goal Tracker</h1>
+            <p class="subtitle">Build habits, earn rewards, stay motivated</p>
+        </header>
+
+        <main>
+            <!-- Stats Section -->
+            <section class="stats-section">
+                <div class="stat-card">
+                    <div class="stat-label">Total Points</div>
+                    <div class="stat-value" id="total-points">0</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-label">Weekly Points</div>
+                    <div class="stat-value" id="weekly-points">0</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-label">Current Streak</div>
+                    <div class="stat-value" id="current-streak">0</div>
+                    <div class="stat-unit">days</div>
+                </div>
+            </section>
+
+            <!-- Progress Section -->
+            <section class="progress-section">
+                <h2>Today's Progress</h2>
+                <div class="progress-bar-container">
+                    <div class="progress-bar" id="progress-bar">
+                        <div class="progress-fill" id="progress-fill"></div>
+                    </div>
+                    <div class="progress-text" id="progress-text">0%</div>
+                </div>
+            </section>
+
+            <!-- Goals Section -->
+            <section class="goals-section">
+                <h2>Daily Goals</h2>
+                <form class="goal-form" id="goal-form">
+                    <input 
+                        type="text" 
+                        id="goal-input" 
+                        placeholder="Add a new goal..." 
+                        aria-label="New goal description"
+                        autocomplete="off"
+                    >
+                    <button type="submit" aria-label="Add goal">Add Goal</button>
+                </form>
+                <ul class="goals-list" id="goals-list">
+                    <!-- Goals will be rendered here -->
+                </ul>
+            </section>
+
+            <!-- Rewards Section -->
+            <section class="rewards-section">
+                <h2>Weekly Rewards</h2>
+                <div class="rewards-grid" id="rewards-grid">
+                    <!-- Rewards will be rendered here -->
+                </div>
+            </section>
+        </main>
+
+        <footer>
+            <p>Stay consistent, unlock rewards, achieve your goals!</p>
+        </footer>
+    </div>
+
+    <script src="app.js" type="module"></script>
+</body>
+</html>

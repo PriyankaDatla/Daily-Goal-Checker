@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Daily Goal Tracker - Tests</title>
+    <style>
+        body {
+            font-family: monospace;
+            padding: 20px;
+            background: #1e1e1e;
+            color: #d4d4d4;
+        }
+        .test-result {
+            margin: 10px 0;
+            padding: 10px;
+            border-radius: 4px;
+        }
+        .pass { background: #0e4429; color: #3fb950; }
+        .fail { background: #5a1e1e; color: #f85149; }
+        h2 { color: #58a6ff; }
+        h3 { color: #79c0ff; margin-top: 20px; }
+    </style>
+</head>
+<body>
+    <h1>Daily Goal Tracker - Test Suite</h1>
+    <div id="test-output"></div>
+
+    <script type="module">
+        import { StorageManager } from './storage.js';
+        import { AppState, Goal, UserProgress, Reward } from './models.js';
+        import { GoalManager } from './goal-manager.js';
+
+        const output = document.getElementById('test-output');
+
+        function log(message, isPass = null) {
+            const div = document.createElement('div');
+            div.className = 'test-result';
+            if (isPass !== null) {
+                div.classList.add(isPass ? 'pass' : 'fail');
+                div.textContent = `${isPass ? '✓' : '✗'} ${message}`;
+            } else {
+                div.textContent = message;
+                div.style.background = 'transparent';
+            }
+            output.appendChild(div);
+        }
+
+        function assert(condition, message) {
+            log(message, condition);
+            if (!condition) {
+                throw new Error(`Assertion failed: ${message}`);
+            }
+        }
+
+        // **Feature: daily-goal-tracker, Property 12: Storage round trip preserves state**
+        // **Validates: Requirements 6.1, 6.3**
+        function testStorageRoundTrip() {
+            log('', null);
+            const h2 = document.createElement('h2');
+            h2.textContent = 'Property 12: Storage round trip preserves state';
+            output.appendChild(h2);
+
+            localStorage.clear();
+
+            // Create test state with various data
+            const state = new AppState();
+            state.goals.push(new Goal('Complete morning routine', 10));
+            state.goals.push(new Goal('Exercise for 30 minutes', 15));
+            state.goals.push(new Goal('Read for 20 minutes', 10));
+            state.goals[0].completed = true;
+            state.goals[0].completedAt = new Date();
+            
+            state.progress.totalPoints = 250;
+            state.progress.weeklyPoints = 75;
+            state.progress.currentStreak = 7;
+            state.progress.lastCompletionDate = new Date();
+
+            state.rewards[0].unlocked = true;
+            state.rewards[1].unlocked = true;
+
+            // Save state
+            const saveResult = StorageManager.saveState(state);
+            assert(saveResult.success, 'State should save successfully');
+
+            // Load state
+            const loadResult = StorageManager.loadState();
+            assert(loadResult.success, 'State should load successfully');
+
+            const loaded = loadResult.state;
+
+            // Verify goals
+            assert(loaded.goals.length === state.goals.length, 
+                `Goals count preserved (${loaded.goals.length} === ${state.goals.length})`);
+            
+            state.goals.forEach((original, i) => {
+                const loadedGoal = loaded.goals[i];
+                assert(loadedGoal.id === original.id, 
+                    `Goal ${i} ID preserved`);
+                assert(loadedGoal.description === original.description, 
+                    `Goal ${i} description preserved: "${loadedGoal.description}"`);
+                assert(loadedGoal.completed === original.completed, 
+                    `Goal ${i} completion status preserved`);
+                assert(loadedGoal.pointValue === original.pointValue, 
+                    `Goal ${i} point value preserved`);
+            });
+
+            // Verify progress
+            assert(loaded.progress.totalPoints === state.progress.totalPoints, 
+                `Total points preserved (${loaded.progress.totalPoints})`);
+            assert(loaded.progress.weeklyPoints === state.progress.weeklyPoints, 
+                `Weekly points preserved (${loaded.progress.weeklyPoints})`);
+            assert(loaded.progress.currentStreak === state.progress.currentStreak, 
+                `Streak preserved (${loaded.progress.currentStreak})`);
+
+            // Verify rewards
+            assert(loaded.rewards.length === state.rewards.length, 
+                `Rewards count preserved (${loaded.rewards.length})`);
+            
+            state.rewards.forEach((original, i) => {
+                const loadedReward = loaded.rewards[i];
+                assert(loadedReward.id === original.id, 
+                    `Reward ${i} ID preserved`);
+                assert(loadedReward.name === original.name, 
+                    `Reward ${i} name preserved`);
+                assert(loadedReward.pointsRequired === original.pointsRequired, 
+                    `Reward ${i} points requirement preserved`);
+                assert(loadedReward.unlocked === original.unlocked, 
+                    `Reward ${i} unlock status preserved`);
+            });
+
+            log('All round trip assertions passed!', true);
+        }
+
+        // **Feature: daily-goal-tracker, Property 13: Storage errors are handled gracefully**
+        // **Validates: Requirements 6.4**
+        function testStorageErrorHandling() {
+            log('', null);
+            const h2 = document.createElement('h2');
+            h2.textContent = 'Property 13: Storage errors are handled gracefully';
+            output.appendChild(h2);
+
+            // Test invalid state
+            const invalidResult = StorageManager.saveState(null);
+            assert(!invalidResult.success, 'Saving null state should fail gracefully');
+            assert(invalidResult.error !== null, 'Error message should be provided');
+
+            // Test loading corrupted data
+            localStorage.setItem('dailyGoalTracker', 'invalid json {{{');
+            const loadResult = StorageManager.loadState();
+            assert(!loadResult.success, 'Loading corrupted data should fail gracefully');
+            assert(loadResult.state instanceof AppState, 'Should return fresh state on error');
+            assert(loadResult.error !== null, 'Error message should be provided');
+
+            // Test loading invalid structure
+            localStorage.setItem('dailyGoalTracker', JSON.stringify({ invalid: 'structure' }));
+            const loadResult2 = StorageManager.loadState();
+            assert(!loadResult2.success, 'Loading invalid structure should fail gracefully');
+            assert(loadResult2.state instanceof AppState, 'Should return fresh state on invalid structure');
+
+            log('All error handling assertions passed!', true);
+        }
+
+        // **Feature: daily-goal-tracker, Property 1: Goal creation adds to list**
+        // **Validates: Requirements 1.1**
+        function testGoalCreation() {
+            log('', null);
+            const h2 = document.createElement('h2');
+            h2.textContent = 'Property 1: Goal creation adds to list';
+            output.appendChild(h2);
+
+            const state = new AppState();
+            const manager = new GoalManager(state);
+
+            // Test with various valid descriptions
+            const descriptions = [
+                'Complete morning routine',
+                'Exercise for 30 minutes',
+                'Read a book',
+                'Write in journal',
+                'Meditate for 10 minutes'
+            ];
+
+            descriptions.forEach((desc, i) => {
+                const initialLength = state.goals.length;
+                const result = manager.createGoal(desc);
+                
+                assert(result.success, `Goal creation should succeed for: "${desc}"`);
+                assert(state.goals.length === initialLength + 1, 
+                    `Goal list length should increase by 1 (${state.goals.length} === ${initialLength + 1})`);
+                assert(state.goals[state.goals.length - 1].description === desc, 
+                    `New goal should have correct description`);
+            });
+
+            log('All goal creation assertions passed!', true);
+        }
+
+        // **Feature: daily-goal-tracker, Property 2: Whitespace-only goals are rejected**
+        // **Validates: Requirements 1.4**
+        function testWhitespaceValidation() {
+            log('', null);
+            const h2 = document.createElement('h2');
+            h2.textContent = 'Property 2: Whitespace-only goals are rejected';
+            output.appendChild(h2);
+
+            const state = new AppState();
+            const manager = new GoalManager(state);
+
+            // Test various whitespace-only strings
+            const invalidInputs = [
+                '',
+                ' ',
+                '  ',
+                '\t',
+                '\n',
+                '   \t\n   ',
+                null,
+                undefined
+            ];
+
+            invalidInputs.forEach(input => {
+                const initialLength = state.goals.length;
+                const result = manager.createGoal(input);
+                
+                assert(!result.success, 
+                    `Goal creation should fail for whitespace: "${JSON.stringify(input)}"`);
+                assert(state.goals.length === initialLength, 
+                    `Goal list should remain unchanged`);
+                assert(result.error !== null, 
+                    `Error message should be provided`);
+            });
+
+            log('All whitespace validation assertions passed!', true);
+        }
+
+        // **Feature: daily-goal-tracker, Property 3: Goal deletion removes from list**
+        // **Validates: Requirements 1.5**
+        function testGoalDeletion() {
+            log('', null);
+            const h2 = document.createElement('h2');
+            h2.textContent = 'Property 3: Goal deletion removes from list';
+            output.appendChild(h2);
+
+            const state = new AppState();
+            const manager = new GoalManager(state);
+
+            // Create several goals
+            manager.createGoal('Goal 1');
+            manager.createGoal('Goal 2');
+            manager.createGoal('Goal 3');
+
+            const initialLength = state.goals.length;
+            const goalToDelete = state.goals[1];
+            const goalId = goalToDelete.id;
+
+            // Delete middle goal
+            const result = manager.deleteGoal(goalId);
+            
+            assert(result.success, 'Goal deletion should succeed');
+            assert(state.goals.length === initialLength - 1, 
+                `Goal list length should decrease by 1 (${state.goals.length} === ${initialLength - 1})`);
+            assert(!state.goals.find(g => g.id === goalId), 
+                'Deleted goal should not be in list');
+
+            // Test deleting non-existent goal
+            const deleteResult = manager.deleteGoal('non-existent-id');
+            assert(!deleteResult.success, 'Deleting non-existent goal should fail');
+
+            log('All goal deletion assertions passed!', true);
+        }
+
+        // **Feature: daily-goal-tracker, Property 4: Completion toggle changes status**
+        // **Validates: Requirements 1.3**
+        function testCompletionToggle() {
+            log('', null);
+            const h2 = document.createElement('h2');
+            h2.textContent = 'Property 4: Completion toggle changes status';
+            output.appendChild(h2);
+
+            const state = new AppState();
+            const manager = new GoalManager(state);
+
+            const result = manager.createGoal('Test goal');
+            const goal = result.goal;
+
+            // Initially not completed
+            assert(!goal.completed, 'New goal should not be completed');
+            assert(goal.completedAt === null, 'New goal should have no completion date');
+
+            // Toggle to completed
+            const toggleResult1 = manager.toggleGoalCompletion(goal.id);
+            assert(toggleResult1.success, 'Toggle should succeed');
+            assert(toggleResult1.wasCompleted === false, 'Was not completed before');
+            assert(toggleResult1.isCompleted === true, 'Is completed after toggle');
+            assert(goal.completed === true, 'Goal should be marked completed');
+            assert(goal.completedAt !== null, 'Completion date should be set');
+
+            // Toggle back to not completed
+            const toggleResult2 = manager.toggleGoalCompletion(goal.id);
+            assert(toggleResult2.success, 'Toggle should succeed');
+            assert(toggleResult2.wasCompleted === true, 'Was completed before');
+            assert(toggleResult2.isCompleted === false, 'Is not completed after toggle');
+            assert(goal.completed === false, 'Goal should be marked not completed');
+            assert(goal.completedAt === null, 'Completion date should be cleared');
+
+            log('All completion toggle assertions passed!', true);
+        }
+
+        // **Feature: daily-goal-tracker, Property 7: Progress percentage reflects completion ratio**
+        // **Validates: Requirements 3.1, 3.2, 3.3, 3.4**
+        function testProgressCalculation() {
+            log('', null);
+            const h2 = document.createElement('h2');
+            h2.textContent = 'Property 7: Progress percentage reflects completion ratio';
+            output.appendChild(h2);
+
+            const state = new AppState();
+            const manager = new GoalManager(state);
+
+            // Test empty list (edge case)
+            assert(manager.getCompletionPercentage() === 0, 
+                'Empty goal list should show 0% progress');
+
+            // Add goals and test various completion ratios
+            manager.createGoal('Goal 1');
+            manager.createGoal('Goal 2');
+            manager.createGoal('Goal 3');
+            manager.createGoal('Goal 4');
+
+            // 0% complete
+            assert(manager.getCompletionPercentage() === 0, 
+                '0/4 goals should be 0%');
+
+            // 25% complete
+            manager.toggleGoalCompletion(state.goals[0].id);
+            assert(manager.getCompletionPercentage() === 25, 
+                '1/4 goals should be 25%');
+
+            // 50% complete
+            manager.toggleGoalCompletion(state.goals[1].id);
+            assert(manager.getCompletionPercentage() === 50, 
+                '2/4 goals should be 50%');
+
+            // 75% complete
+            manager.toggleGoalCompletion(state.goals[2].id);
+            assert(manager.getCompletionPercentage() === 75, 
+                '3/4 goals should be 75%');
+
+            // 100% complete (edge case)
+            manager.toggleGoalCompletion(state.goals[3].id);
+            assert(manager.getCompletionPercentage() === 100, 
+                '4/4 goals should be 100%');
+
+            log('All progress calculation assertions passed!', true);
+        }
+
+        // Run all tests
+        try {
+            testStorageRoundTrip();
+            testStorageErrorHandling();
+            testGoalCreation();
+            testWhitespaceValidation();
+            testGoalDeletion();
+            testCompletionToggle();
+            testProgressCalculation();
+            
+            const summary = document.createElement('h3');
+            summary.textContent = '✓ All tests passed!';
+            summary.style.color = '#3fb950';
+            output.appendChild(summary);
+        } catch (error) {
+            const errorDiv = document.createElement('div');
+            errorDiv.className = 'test-result fail';
+            errorDiv.textContent = `Test suite failed: ${error.message}`;
+            output.appendChild(errorDiv);
+            console.error(error);
+        }
+    </script>
+</body>
+</html>

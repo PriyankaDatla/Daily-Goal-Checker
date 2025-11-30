@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Daily Goal Tracker</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>Daily Goal Tracker</h1>
+            <p class="subtitle">Build habits, earn rewards, stay motivated</p>
+        </header>
+
+        <main>
+            <!-- Stats Section -->
+            <section class="stats-section">
+                <div class="stat-card">
+                    <div class="stat-label">Total Points</div>
+                    <div class="stat-value" id="total-points">0</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-label">Weekly Points</div>
+                    <div class="stat-value" id="weekly-points">0</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-label">Current Streak</div>
+                    <div class="stat-value" id="current-streak">0</div>
+                    <div class="stat-unit">days</div>
+                </div>
+            </section>
+
+            <!-- Progress Section -->
+            <section class="progress-section">
+                <h2>Today's Progress</h2>
+                <div class="progress-bar-container">
+                    <div class="progress-bar" id="progress-bar">
+                        <div class="progress-fill" id="progress-fill"></div>
+                    </div>
+                    <div class="progress-text" id="progress-text">0%</div>
+                </div>
+            </section>
+
+            <!-- Goals Section -->
+            <section class="goals-section">
+                <h2>Daily Goals</h2>
+                <form class="goal-form" id="goal-form">
+                    <input 
+                        type="text" 
+                        id="goal-input" 
+                        placeholder="Add a new goal..." 
+                        aria-label="New goal description"
+                        autocomplete="off"
+                    >
+                    <button type="submit" aria-label="Add goal">Add Goal</button>
+                </form>
+                <ul class="goals-list" id="goals-list">
+                    <!-- Goals will be rendered here -->
+                </ul>
+            </section>
+
+            <!-- Rewards Section -->
+            <section class="rewards-section">
+                <h2>Weekly Rewards</h2>
+                <div class="rewards-grid" id="rewards-grid">
+                    <!-- Rewards will be rendered here -->
+                </div>
+            </section>
+        </main>
+
+        <footer>
+            <p>Stay consistent, unlock rewards, achieve your goals!</p>
+        </footer>
+    </div>
+
+    <script>
+        // Inline all JavaScript to avoid module issues
+        const STORAGE_KEY = 'dailyGoalTracker';
+
+        // Goal Model
+        class Goal {
+            constructor(description, pointValue = 10) {
+                this.id = `goal_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+                this.description = description;
+                this.completed = false;
+                this.createdAt = new Date();
+                this.completedAt = null;
+                this.pointValue = pointValue;
+            }
+
+            toJSON() {
+                return {
+                    id: this.id,
+                    description: this.description,
+                    completed: this.completed,
+                    createdAt: this.createdAt.toISOString(),
+                    completedAt: this.completedAt ? this.completedAt.toISOString() : null,
+                    pointValue: this.pointValue
+                };
+            }
+
+            static fromJSON(json) {
+                const goal = new Goal(json.description, json.pointValue);
+                goal.id = json.id;
+                goal.completed = json.completed;
+                goal.createdAt = new Date(json.createdAt);
+                goal.completedAt = json.completedAt ? new Date(json.completedAt) : null;
+                return goal;
+            }
+        }
+
+        // UserProgress Model
+        class UserProgress {
+            constructor() {
+                this.totalPoints = 0;
+                this.weeklyPoints = 0;
+                this.currentStreak = 0;
+                this.lastCompletionDate = null;
+                this.weekStartDate = this.getWeekStart();
+            }
+
+            getWeekStart() {
+                const now = new Date();
+                const day = now.getDay();
+                const diff = now.getDate() - day + (day === 0 ? -6 : 1);
+                const weekStart = new Date(now.setDate(diff));
+                weekStart.setHours(0, 0, 0, 0);
+                return weekStart;
+            }
+
+            toJSON() {
+                return {
+                    totalPoints: this.totalPoints,
+                    weeklyPoints: this.weeklyPoints,
+                    currentStreak: this.currentStreak,
+                    lastCompletionDate: this.lastCompletionDate ? this.lastCompletionDate.toISOString() : null,
+                    weekStartDate: this.weekStartDate.toISOString()
+                };
+            }
+
+            static fromJSON(json) {
+                const progress = new UserProgress();
+                progress.totalPoints = json.totalPoints;
+                progress.weeklyPoints = json.weeklyPoints;
+                progress.currentStreak = json.currentStreak;
+                progress.lastCompletionDate = json.lastCompletionDate ? new Date(json.lastCompletionDate) : null;
+                progress.weekStartDate = new Date(json.weekStartDate);
+                return progress;
+            }
+        }
+
+        // Reward Model
+        class Reward {
+            constructor(id, name, description, pointsRequired) {
+                this.id = id;
+                this.name = name;
+                this.description = description;
+                this.pointsRequired = pointsRequired;
+                this.unlocked = false;
+            }
+
+            toJSON() {
+                return {
+                    id: this.id,
+                    name: this.name,
+                    description: this.description,
+                    pointsRequired: this.pointsRequired,
+                    unlocked: this.unlocked
+                };
+            }
+
+            static fromJSON(json) {
+                const reward = new Reward(json.id, json.name, json.description, json.pointsRequired);
+                reward.unlocked = json.unlocked;
+                return reward;
+            }
+        }
+
+        // AppState Model
+        class AppState {
+            constructor() {
+                this.goals = [];
+                this.progress = new UserProgress();
+                this.rewards = this.initializeDefaultRewards();
+            }
+
+            initializeDefaultRewards() {
+                return [
+                    new Reward('reward_1', '30 Minutes Relaxation', 'Enjoy 30 minutes of guilt-free relaxation time', 50),
+                    new Reward('reward_2', '1 Hour Break', 'Take a full hour to do whatever you enjoy', 100),
+                    new Reward('reward_3', 'Movie Night', 'Watch your favorite movie or show', 150),
+                    new Reward('reward_4', 'Treat Yourself', 'Get yourself a special treat or snack', 200),
+                    new Reward('reward_5', 'Day Off Planning', 'Plan a fun day off activity', 300)
+                ];
+            }
+
+            toJSON() {
+                return {
+                    goals: this.goals.map(goal => goal.toJSON()),
+                    progress: this.progress.toJSON(),
+                    rewards: this.rewards.map(reward => reward.toJSON())
+                };
+            }
+
+            static fromJSON(json) {
+                const state = new AppState();
+                state.goals = json.goals.map(g => Goal.fromJSON(g));
+                state.progress = UserProgress.fromJSON(json.progress);
+                state.rewards = json.rewards.map(r => Reward.fromJSON(r));
+                return state;
+            }
+        }
+
+        // Storage Manager
+        class StorageManager {
+            static saveState(state) {
+                try {
+                    const serialized = JSON.stringify(state.toJSON());
+                    localStorage.setItem(STORAGE_KEY, serialized);
+                    return { success: true, error: null };
+                } catch (error) {
+                    return { success: false, error: error.message };
+                }
+            }
+
+            static loadState() {
+                try {
+                    const serialized = localStorage.getItem(STORAGE_KEY);
+                    if (!serialized) {
+                        return { success: true, state: new AppState(), error: null };
+                    }
+                    const json = JSON.parse(serialized);
+                    const state = AppState.fromJSON(json);
+                    return { success: true, state, error: null };
+                } catch (error) {
+                    return { success: false, state: new AppState(), error: error.message };
+                }
+            }
+        }
+
+        // Goal Manager
+        class GoalManager {
+            constructor(appState) {
+                this.appState = appState;
+            }
+
+            createGoal(description, pointValue = 10) {
+                if (!description || typeof description !== 'string') {
+                    return { success: false, error: 'Description is required', goal: null };
+                }
+                const trimmed = description.trim();
+                if (trimmed.length === 0) {
+                    return { success: false, error: 'Description cannot be empty', goal: null };
+                }
+                const goal = new Goal(trimmed, pointValue);
+                this.appState.goals.push(goal);
+                return { success: true, error: null, goal };
+            }
+
+            deleteGoal(goalId) {
+                const index = this.appState.goals.findIndex(g => g.id === goalId);
+                if (index === -1) {
+                    return { success: false, error: 'Goal not found' };
+                }
+                this.appState.goals.splice(index, 1);
+                return { success: true, error: null };
+            }
+
+            toggleGoalCompletion(goalId) {
+                const goal = this.appState.goals.find(g => g.id === goalId);
+                if (!goal) {
+                    return { success: false, error: 'Goal not found' };
+                }
+                const wasCompleted = goal.completed;
+                goal.completed = !goal.completed;
+                goal.completedAt = goal.completed ? new Date() : null;
+                return { success: true, error: null, wasCompleted, isCompleted: goal.completed, goal };
+            }
+
+            getAllGoals() {
+                return this.appState.goals;
+            }
+
+            getCompletionPercentage() {
+                const goals = this.getAllGoals();
+                if (goals.length === 0) return 0;
+                const completedCount = goals.filter(g => g.completed).length;
+                return Math.round((completedCount / goals.length) * 100);
+            }
+        }
+
+        // Points Manager
+        class PointsManager {
+            constructor(appState) {
+                this.appState = appState;
+            }
+
+            awardPoints(amount) {
+                this.appState.progress.totalPoints += amount;
+                this.appState.progress.weeklyPoints += amount;
+                return { success: true };
+            }
+
+            deductPoints(amount) {
+                this.appState.progress.totalPoints = Math.max(0, this.appState.progress.totalPoints - amount);
+                this.appState.progress.weeklyPoints = Math.max(0, this.appState.progress.weeklyPoints - amount);
+                return { success: true };
+            }
+
+            getTotalPoints() {
+                return this.appState.progress.totalPoints;
+            }
+
+            getWeeklyPoints() {
+                return this.appState.progress.weeklyPoints;
+            }
+        }
+
+        // Streak Manager
+        class StreakManager {
+            constructor(appState) {
+                this.appState = appState;
+            }
+
+            updateStreak(hasCompletedGoal) {
+                if (hasCompletedGoal) {
+                    this.appState.progress.currentStreak += 1;
+                    this.appState.progress.lastCompletionDate = new Date();
+                }
+                return { success: true, streak: this.appState.progress.currentStreak };
+            }
+
+            getCurrentStreak() {
+                return this.appState.progress.currentStreak;
+            }
+        }
+
+        // Reward Manager
+        class RewardManager {
+            constructor(appState) {
+                this.appState = appState;
+            }
+
+            checkRewardUnlocks() {
+                const weeklyPoints = this.appState.progress.weeklyPoints;
+                const newlyUnlocked = [];
+                this.appState.rewards.forEach(reward => {
+                    if (!reward.unlocked && weeklyPoints >= reward.pointsRequired) {
+                        reward.unlocked = true;
+                        newlyUnlocked.push(reward);
+                    }
+                });
+                return newlyUnlocked;
+            }
+
+            getAvailableRewards() {
+                return this.appState.rewards;
+            }
+        }
+
+        // UI Controller
+        class UIController {
+            constructor(goalManager, pointsManager, streakManager, rewardManager) {
+                this.goalManager = goalManager;
+                this.pointsManager = pointsManager;
+                this.streakManager = streakManager;
+                this.rewardManager = rewardManager;
+            }
+
+            renderGoals() {
+                const goalsList = document.getElementById('goals-list');
+                const goals = this.goalManager.getAllGoals();
+                if (goals.length === 0) {
+                    goalsList.innerHTML = '<li style="text-align: center; color: #6b7280; padding: 2rem;">No goals yet. Add your first goal above!</li>';
+                    return;
+                }
+                goalsList.innerHTML = goals.map(goal => `
+                    <li class="goal-item ${goal.completed ? 'completed' : ''}" data-goal-id="${goal.id}">
+                        <input type="checkbox" class="goal-checkbox" ${goal.completed ? 'checked' : ''} data-goal-id="${goal.id}">
+                        <span class="goal-text">${this.escapeHtml(goal.description)}</span>
+                        <button class="goal-delete" data-goal-id="${goal.id}">Delete</button>
+                    </li>
+                `).join('');
+            }
+
+            renderProgressBar() {
+                const percentage = this.goalManager.getCompletionPercentage();
+                document.getElementById('progress-fill').style.width = `${percentage}%`;
+                document.getElementById('progress-text').textContent = `${percentage}%`;
+            }
+
+            renderPoints() {
+                document.getElementById('total-points').textContent = this.pointsManager.getTotalPoints();
+                document.getElementById('weekly-points').textContent = this.pointsManager.getWeeklyPoints();
+            }
+
+            renderStreak() {
+                document.getElementById('current-streak').textContent = this.streakManager.getCurrentStreak();
+            }
+
+            renderRewards() {
+                const rewardsGrid = document.getElementById('rewards-grid');
+                const rewards = this.rewardManager.getAvailableRewards();
+                rewardsGrid.innerHTML = rewards.map(reward => `
+                    <div class="reward-card ${reward.unlocked ? 'unlocked' : 'locked'}">
+                        <div class="reward-icon">${reward.unlocked ? '🎉' : '🔒'}</div>
+                        <div class="reward-name">${this.escapeHtml(reward.name)}</div>
+                        <div class="reward-description">${this.escapeHtml(reward.description)}</div>
+                        <div class="reward-points">${reward.pointsRequired} points</div>
+                        <span class="reward-status ${reward.unlocked ? 'unlocked' : 'locked'}">
+                            ${reward.unlocked ? 'Unlocked!' : 'Locked'}
+                        </span>
+                    </div>
+                `).join('');
+            }
+
+            renderAll() {
+                this.renderGoals();
+                this.renderProgressBar();
+                this.renderPoints();
+                this.renderStreak();
+                this.renderRewards();
+            }
+
+            showNotification(message, type = 'info') {
+                const notification = document.createElement('div');
+                notification.style.cssText = `
+                    position: fixed; top: 20px; right: 20px; padding: 1rem 1.5rem;
+                    background: ${type === 'success' ? '#10b981' : type === 'error' ? '#ef4444' : '#6366f1'};
+                    color: white; border-radius: 0.5rem; box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+                    z-index: 1000; animation: slideIn 0.3s ease;
+                `;
+                notification.textContent = message;
+                document.body.appendChild(notification);
+                setTimeout(() => notification.remove(), 3000);
+            }
+
+            escapeHtml(text) {
+                const div = document.createElement('div');
+                div.textContent = text;
+                return div.innerHTML;
+            }
+        }
+
+        // Main App
+        class DailyGoalTrackerApp {
+            constructor() {
+                const loadResult = StorageManager.loadState();
+                this.appState = loadResult.state;
+                this.goalManager = new GoalManager(this.appState);
+                this.pointsManager = new PointsManager(this.appState);
+                this.streakManager = new StreakManager(this.appState);
+                this.rewardManager = new RewardManager(this.appState);
+                this.uiController = new UIController(
+                    this.goalManager, this.pointsManager, this.streakManager, this.rewardManager
+                );
+            }
+
+            init() {
+                this.setupEventListeners();
+                this.uiController.renderAll();
+                console.log('Daily Goal Tracker initialized');
+            }
+
+            setupEventListeners() {
+                document.getElementById('goal-form').addEventListener('submit', (e) => {
+                    e.preventDefault();
+                    this.handleGoalCreation();
+                });
+
+                document.getElementById('goals-list').addEventListener('click', (e) => {
+                    const goalId = e.target.dataset.goalId;
+                    if (e.target.classList.contains('goal-checkbox')) {
+                        this.handleGoalToggle(goalId);
+                    } else if (e.target.classList.contains('goal-delete')) {
+                        this.handleGoalDeletion(goalId);
+                    }
+                });
+            }
+
+            handleGoalCreation() {
+                const input = document.getElementById('goal-input');
+                const result = this.goalManager.createGoal(input.value);
+                if (result.success) {
+                    input.value = '';
+                    this.uiController.renderAll();
+                    this.saveState();
+                    this.uiController.showNotification('Goal added!', 'success');
+                } else {
+                    this.uiController.showNotification(result.error, 'error');
+                }
+            }
+
+            handleGoalToggle(goalId) {
+                const result = this.goalManager.toggleGoalCompletion(goalId);
+                if (result.success) {
+                    if (result.isCompleted) {
+                        this.pointsManager.awardPoints(result.goal.pointValue);
+                        this.streakManager.updateStreak(true);
+                        const newRewards = this.rewardManager.checkRewardUnlocks();
+                        newRewards.forEach(reward => {
+                            this.uiController.showNotification(`🎉 Reward Unlocked: ${reward.name}!`, 'success');
+                        });
+                        this.uiController.showNotification(`+${result.goal.pointValue} points!`, 'success');
+                    } else {
+                        this.pointsManager.deductPoints(result.goal.pointValue);
+                    }
+                    this.uiController.renderAll();
+                    this.saveState();
+                }
+            }
+
+            handleGoalDeletion(goalId) {
+                const result = this.goalManager.deleteGoal(goalId);
+                if (result.success) {
+                    this.uiController.renderAll();
+                    this.saveState();
+                    this.uiController.showNotification('Goal deleted', 'info');
+                }
+            }
+
+            saveState() {
+                StorageManager.saveState(this.appState);
+            }
+        }
+
+        // Initialize when DOM is ready
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', () => {
+                const app = new DailyGoalTrackerApp();
+                app.init();
+            });
+        } else {
+            const app = new DailyGoalTrackerApp();
+            app.init();
+        }
+    </script>
+</body>
+</html>
